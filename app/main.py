@@ -6,6 +6,8 @@ from typing import Optional
 from fastapi import FastAPI, UploadFile, File, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from fastapi.responses import FileResponse 
+
 from app.database import Base, engine, get_db
 from app.models import InvoiceStaging
 from app.schemas import InvoiceStagingResponse
@@ -24,6 +26,9 @@ app = FastAPI(
     version="1.0.0",
 )
 
+@app.get("/", include_in_schema=False)
+def serve_frontend():
+    return FileResponse("static/index.html")
 
 @app.get("/health")
 def health_check():

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invoice Reconcile — Interface de validation</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; margin: 0; padding: 24px; color: #1f2937; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    h1 { margin-bottom: 6px; font-size: 1.6rem; }
+    .subtitle { color: #6b7280; margin-top: 0; margin-bottom: 24px; }
+    .card { background: #fff; border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .upload-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    button { background: #2563eb; color: #fff; border: none; padding: 9px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; }
+    button:hover { background: #1d4ed8; }
+    button.validate-btn { background: #059669; padding: 6px 12px; font-size: 0.85rem; }
+    button.validate-btn:hover { background: #047857; }
+    .status-msg { font-size: 0.9rem; margin-left: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+    th { background: #f9fafb; font-weight: 600; color: #374151; }
+    .badge { display: inline-block; padding: 4px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+    .badge-MATCHED { background: #d1fae5; color: #065f46; }
+    .badge-PENDING_REVIEW { background: #fef3c7; color: #92400e; }
+    .badge-VALIDATED { background: #dbeafe; color: #1e40af; }
+    ul.discrepancies { margin: 0; padding-left: 16px; color: #b45309; font-size: 0.85rem; }
+    .filters { margin-bottom: 12px; display: flex; gap: 8px; }
+    .filters button { background: #e5e7eb; color: #1f2937; padding: 6px 12px; font-size: 0.85rem; }
+    .filters button.active { background: #1f2937; color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Invoice Reconcile API</h1>
+    <p class="subtitle">Extraction de factures PDF, rapprochement avec le référentiel de bons de commande et validation manuelle.</p>
+
+    <div class="card">
+      <div class="upload-row">
+        <input type="file" id="pdfFile" accept="application/pdf" />
+        <button onclick="uploadInvoice()">Uploader &amp; Rapprocher</button>
+        <span id="uploadStatus" class="status-msg"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="filters">
+        <button class="active" onclick="loadInvoices('', this)">Toutes</button>
+        <button onclick="loadInvoices('PENDING_REVIEW', this)">À vérifier</button>
+        <button onclick="loadInvoices('MATCHED', this)">Matchées</button>
+        <button onclick="loadInvoices('VALIDATED', this)">Validées</button>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Facture</th>
+            <th>Fournisseur extrait</th>
+            <th>Bon de commande</th>
+            <th>Total</th>
+            <th>Statut</th>
+            <th>Écarts détectés</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="invoicesBody">
+          <tr><td colspan="8">Chargement...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let currentFilter = '';
+
+    async function loadInvoices(status = currentFilter, btn = null) {
+      currentFilter = status;
+      if (btn) {
+        document.querySelectorAll('.filters button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      }
+
+      const url = status ? `/invoices?status=${status}` : '/invoices';
+      const res = await fetch(url);
+      const data = await res.json();
+      const tbody = document.getElementById('invoicesBody');
+
+      if (!data.length) {
+        tbody.innerHTML = '<tr><td colspan="8">Aucune facture dans cette vue.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = data.map(inv => {
+        const discHtml = inv.discrepancies && inv.discrepancies.length
+          ? `<ul class="discrepancies">${inv.discrepancies.map(d => `<li>${d}</li>`).join('')}</ul>`
+          : '<span style="color:#059669;">Aucun</span>';
+
+        const actionHtml = inv.status === 'PENDING_REVIEW'
+          ? `<button class="validate-btn" onclick="validateInvoice(${inv.id})">Valider</button>`
+          : '—';
+
+        return `
+          <tr>
+            <td>${inv.id}</td>
+            <td>${inv.invoice_number || 'N/A'}</td>
+            <td>${inv.supplier_name_extracted || 'N/A'}</td>
+            <td>${inv.po_number_extracted || 'N/A'}</td>
+            <td>${inv.extracted_total !== null ? inv.extracted_total.toFixed(2) + ' TND' : 'N/A'}</td>
+            <td><span class="badge badge-${inv.status}">${inv.status}</span></td>
+            <td>${discHtml}</td>
+            <td>${actionHtml}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function uploadInvoice() {
+      const input = document.getElementById('pdfFile');
+      const statusMsg = document.getElementById('uploadStatus');
+      if (!input.files.length) {
+        statusMsg.textContent = 'Sélectionne un fichier PDF d’abord.';
+        statusMsg.style.color = '#b91c1c';
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('file', input.files[0]);
+
+      statusMsg.textContent = 'Traitement en cours...';
+      statusMsg.style.color = '#374151';
+
+      const res = await fetch('/invoices/upload', { method: 'POST', body: formData });
+      if (res.ok) {
+        const result = await res.json();
+        statusMsg.textContent = `Facture traitée (${result.status}).`;
+        statusMsg.style.color = '#059669';
+        input.value = '';
+        loadInvoices(currentFilter);
+      } else {
+        const err = await res.json();
+        statusMsg.textContent = err.detail || 'Erreur lors de l’upload.';
+        statusMsg.style.color = '#b91c1c';
+      }
+    }
+
+    async function validateInvoice(id) {
+      const res = await fetch(`/invoices/${id}/validate`, { method: 'PATCH' });
+      if (res.ok) {
+        loadInvoices(currentFilter);
+      }
+    }
+
+    loadInvoices();
+  </script>
+</body>
+</html>
